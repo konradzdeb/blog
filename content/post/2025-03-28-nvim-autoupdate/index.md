@@ -1,5 +1,5 @@
 ---
-title: Automatically Refreshing NVim plugins
+title: Automatically Updating Neovim Plugins
 author: Konrad Zdeb
 date: '2025-03-28'
 slug: nvim-autoupdate
@@ -11,61 +11,56 @@ tags:
   - nvim
 ---
 
+After years with Vim, I moved to Neovim and started using [lazy.nvim](https://github.com/folke/lazy.nvim) to manage my plugins. As I added more of them, I found myself running `:Lazy update` almost every time I opened the editor.
 
+![The lazy.nvim plugin manager](images/lazy_image.png)
 
-One of the key benefits of modern editors like NVim, Vim, or Emacs is the rich plugin ecosystem. After years with Vim, I switched to NVim and was immediately impressed by its plugin landscape. The [Lazy](https://github.com/folke/lazy.nvim) plugin manager—available for NVim > 0.8—quickly became my favourite. [Lazy](https://github.com/folke/lazy.nvim) simplifies plugin discovery and management. It offers an intuitive interface and powerful commands that make it easy to add, remove, or update plugins.
+## When to update
 
-![Lazy Plugin in Actions](images/lazy_image.png)
+I quite like the idea of updating plugins when I switch to another application. Neovim already has an event for that, [`FocusLost`](https://neovim.io/doc/user/autocmd.html#FocusLost).
 
-## Auto-Updating Plugins
+There are two separate jobs here. The [lazy.nvim checker](https://lazy.folke.io/configuration) periodically looks for updates. The autocommand below asks if the checker has already found any. That saves making a network request every time I switch windows.
 
+First, add the following field to the options table in your existing `require("lazy").setup(...)` call.
 
-As I added more plugins, Lazy frequently prompted me to update them. I found myself running updates manually almost every session. Naturally, I wanted to automate this.
+```lua
+checker = { enabled = true, notify = false },
+```
 
-Lazy supports [execution of custom commands](https://www.lazyvim.org/configuration/general). Its configuration allows binding actions to various events. One useful event is VeryLazy, but more generally, NVim's autocommand system provides a robust mechanism for triggering code on specific actions. Inspired by a [gist by dtr2300](https://gist.github.com/dtr2300/2f867c2b6c051e946ef23f92bd9d1180), I chose to trigger plugin updates on the [`FocusLost` event](https://neovim.io/doc/user/autocmd.html). This means NVim will automatically check for updates whenever I switch to another window—an ideal, non-disruptive moment.
+## Auto-updating plugins
 
-Here's the Lua code I use:
+I use LazyVim, so the following goes in `lua/config/autocmds.lua` under my Neovim configuration directory. You can find yours with `:echo stdpath('config')`. If you configure lazy.nvim yourself, load this code after setup.
 
+```lua
+local group = vim.api.nvim_create_augroup("plugin_updates", { clear = true })
+local updating = false
 
-``` lua
+vim.api.nvim_create_autocmd("User", {
+  group = group,
+  pattern = "LazyUpdatePre",
+  callback = function()
+    updating = true
+  end,
+})
 
--- File: $XDG_CONFIG_HOME/nvim/lua/config/autocmds.lua
-
-local function augroup(name)
-  return vim.api.nvim_create_augroup("lazyvim_" .. name, { clear = true })
-end
+vim.api.nvim_create_autocmd("User", {
+  group = group,
+  pattern = "LazyUpdate",
+  callback = function()
+    updating = false
+  end,
+})
 
 vim.api.nvim_create_autocmd("FocusLost", {
-  group = augroup("autoupdate"),
+  group = group,
   callback = function()
-    if require("lazy.status").has_updates() then
-      vim.notify("🔄 Updating plugins...", vim.log.levels.INFO)
-      require("lazy").update({
-        show = false,
-        -- This callback runs after update is done
-        concurrency = nil,
-        lockfile = nil,
-        wait = true,
-        plugins = nil,
-        pin = nil,
-        exclude = nil,
-        callback = function(updated)
-          if updated and #updated > 0 then
-            vim.notify("✅ Lazy updated " .. #updated .. " plugin(s).", 
-                vim.log.levels.INFO)
-          else
-            vim.notify("✅ Lazy check complete. No plugins updated.", 
-                vim.log.levels.INFO)
-          end
-        end,
-      })
+    if not updating and require("lazy.status").has_updates() then
+      require("lazy").update({ show = false })
     end
   end,
 })
 ```
 
-Note that some plugins may require a manual reload after updating. Lazy.nvim now supports an experimental `:Lazy reload plugin_name` command, but this is not automatically triggered after updates. Reloading works best with plugins that implement a proper deactivate function or are explicitly marked as safe to reload. For others, re-running config functions can cause issues, so use this feature cautiously and check each plugin’s documentation or behavior before relying on it.
+The two [lazy.nvim events](https://lazy.folke.io/usage) keep track of an update in progress. If I switch back to Neovim and leave again while Git is still fetching changes, the second `FocusLost` does nothing.
 
-The configuration lives in `$XDG_CONFIG_HOME/nvim/lua/config/autocmds.lua` [^1]. Depe
-
-[^1]: If unset the `$XDG_CONFIG_HOME` points to `$HOME/.config`.
+There is a trade-off. An update can change `lazy-lock.json` and run plugin build steps while I am working. I keep the lockfile in Git so I can review the changes. To go back to a known set of versions, restore the previous lockfile, run `:Lazy restore` and restart Neovim. If you prefer to review updates first, enable notifications and leave out the autocommand.

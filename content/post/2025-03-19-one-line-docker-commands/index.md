@@ -23,7 +23,7 @@ In most cases, I use Homebrew to manage system components on my machine, and it 
 
 ## Solution
 
-Examples provided below work on the same basis, the code and commands are executed within disposable Docker containers. The process of needing to install software on local machine is completely removed from the system
+The examples below assume Docker is running. Each command starts a disposable container, so I can try several versions of Python without installing each interpreter locally.
 
 ## Example: Python AST across versions
 
@@ -40,12 +40,12 @@ import ast
 print(type(ast.parse("x = 42").body[0].value) is ast.Num)
 ```
 
-I will store this script as `/tmp/check_ast.py`. Using the docker one liner, I will execute the script in multiple version of Python.
+I saved the script as `/tmp/check_ast.py` and mounted it read-only in each container. These are the versions I used for the original comparison.
 
 ```bash
 for version in 2.7 3.5 3.6 3.7 3.8 3.9 3.10 3.11 3.12 3.13; do
     echo "Python ${version}:"
-    docker run --rm -v /tmp/check_ast.py:/check_ast.py python:$version python /check_ast.py
+    docker run --rm -v /tmp/check_ast.py:/check_ast.py:ro python:$version python /check_ast.py
 done
 ```
 
@@ -76,16 +76,23 @@ done
 ##   print(type(ast.parse("x = 42").body[0].value) is ast.Num)
 ```
 
-You’ll notice the results vary. Some versions return `True`, others return `False`. This reflects the evolution of the `ast` module. Although `ast.Constant` was introduced in Python 3.8 to unify literals like numbers, strings, and constants under one node type, `ast.Num`, `ast.Str`, and related nodes were not immediately retired. In fact, `ast.parse()` continued to return `ast.Num` in Python 3.8, 3.9, and even 3.10.0, to preserve compatibility.
+The change in the output occurs at **Python 3.8**. From that release onwards [the parser uses `ast.Constant` for all constants](https://docs.python.org/3.13/library/ast.html#ast.Constant). For `42`, the exact type comparison therefore returns `False`.
 
-As a result, `isinstance(..., ast.Num)` still returned `True` in those versions. The complete shift to `ast.Constant` occurred in Python 3.11, where `ast.parse()` finally stopped emitting the older nodes. This is a good example of how language-level changes may be rolled out gradually, and why it’s useful to test behaviour directly—rather than rely on changelog summaries alone.
+There is a small trap here. On Python 3.13, `isinstance(node, ast.Num)` can still return `True` for that same node. Python retained a compatibility check until [3.14 removed `ast.Num`](https://docs.python.org/3.14/library/ast.html#ast.Constant). On 3.14 the original script raises `AttributeError`. To compare versions without referring to a class that may no longer exist, print the type directly.
+
+```python
+import ast
+
+node = ast.parse("x = 42").body[0].value
+print(type(node).__name__)
+```
 
 ## Other interesting uses
 
-For quick evaluation it is possible to direcltly jump into ipython console. I find this partilculary useful if I want to check running some code interactively in a specific version of Python.
+I also use a disposable container when I want to try something in IPython with a particular version of Python.
 
 ```bash
-docker run -it --rm python:3.8 bash -c "pip install ipython && ipython"
+docker run -it --rm python:3.13 bash -c "pip install ipython && ipython"
 ```
 
 The other trick that I find useful in those scenarios is to install packages while in Python interactive session by calling `subprocess`, this can be easily achieved via running `subprocess` command pointing to `pip` as shown below:

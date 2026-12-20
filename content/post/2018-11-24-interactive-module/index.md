@@ -10,46 +10,62 @@ tags:
   - Shiny
 ---
 
-## TL;DR
+Suppose I have a Shiny application which lets me pick a variable and plot a histogram. Someone then asks if they could put a second histogram next to the first one. How about a third?
 
-If you want to see the implemented solution, please refer to: 
-GitHub repo.
+I could copy the code, change `variable` to `variable2`, `plot` to `plot2` and so on. The slightly more interesting question is whether I need to know in advance how many plots the user wants.
 
-## Context
+## Adding a module on demand
 
-Shiny is a widely popular web application framework for a R. In simple tearms it enables any R programmer to develop and deploy web application. This application could be simple - an interactive document consisting of a few charts and tables or a c complex "behemoth" with multiple functionalities enabling end-users to run models, query external data, generate exportable reports and sophisticated visuals. 
+In this example each click on *Add a histogram* adds a variable selector and a plot. I want the user to be able to change the second plot without losing the settings on the first.
 
-In business, it is frequently efficient to capitalise on existing solution and develop / upgrade existing products. In a business intelligence web application context this may mean adding modules and functionalities to an existing application so a wider audience can be served and more user needs can be met.
+I've updated the example to use [`moduleServer()`](https://shiny.posit.co/r/articles/improve/modules/), available from Shiny 1.5.0. With Shiny installed, save the following as `app.R` in an empty directory and run `shiny::runApp()` from that directory.
 
-This has certain advantages, mostly:
+```r
+library(shiny)
 
-- Deployment cycle is faster, we are working on an existing product and adding new functionalities
-- We are leveraging existing dissemination mechanism, authentication, server, data connections. Where possible we can use tested and working solutions. This is conducive to stability.
-- Testing will be easier as we have an established user group that is familiar with the product
+histogramUI <- function(id) {
+    ns <- NS(id)
+    column(
+        width = 6,
+        selectInput(ns("variable"), "Variable", choices = names(mtcars)),
+        plotOutput(ns("histogram"), height = "250px")
+    )
+}
 
-## Challenges
+histogramServer <- function(id) {
+    moduleServer(id, function(input, output, session) {
+        output$histogram <- renderPlot({
+            variable <- req(input$variable)
+            hist(mtcars[[variable]], xlab = variable, main = NULL)
+        })
+    })
+}
 
-Challenges are more interesting, as this is what I'm going to discuss. The challenges can be grouped in two main themes:
-
-- Development
-- User exeperience
-
-## Development
-
-Let's address development challenges first. Traditionally Shiny application would consist of `server.R` and `ui.R`. Each file containing function definitions for server and user interface. Recently both of those are saved as in one file as in examples provided with Shiny package. To see available examples run:
-
-
-``` r
-list.files(
-    path = system.file("examples", package = "shiny"),
-    pattern = glob2rx("*.R"),
-    recursive = TRUE,
-    full.names = TRUE
+ui <- fluidPage(
+    actionButton("add", "Add a histogram"),
+    fluidRow(id = "plots")
 )
+
+server <- function(input, output, session) {
+    observeEvent(input$add, {
+        id <- paste0("plot_", input$add)
+        insertUI(selector = "#plots", where = "beforeEnd", ui = histogramUI(id))
+        histogramServer(id)
+    }, ignoreInit = TRUE)
+}
+
+shinyApp(ui, server)
 ```
 
-Now this won't fly. Best case scenario we will end-up with [sphagetti code](https://craftofcoding.wordpress.com/2013/10/07/what-is-spaghetti-code/) mostly likely we will end up with nothhing. 
+## Why the first plot stays put
 
-### Modules
+Click twice and select `hp` in the second panel. The first histogram should still show `mpg`. Add a third and both earlier selections should survive.
 
-Modueles solve that problem by breakig down application architecture into 
+There are two things worth noticing here.
+
+1. The value of the action button counts clicks. On the second click I pass `plot_2` to both functions. `NS()` gives the selector the ID `plot_2-variable` in the browser, while the corresponding server function can still refer to it as `input$variable`.
+2. [`insertUI()`](https://shiny.posit.co/r/reference/shiny/latest/insertui.html) appends the new controls to the existing row. Rebuilding the whole row on each click would mean having to take care of the earlier selections as well.
+
+In a business application I'd be inclined to put the data preparation outside the module. If I want three views of the same figures, there is very little merit in running the same expensive query three times within one session.
+
+For a related example, my [nested modules project](https://github.com/konradzdeb/nestedModule) puts the summary and preview in separate tabs. There the number of tabs is known when the application starts. Here the user decides how many panels to create.

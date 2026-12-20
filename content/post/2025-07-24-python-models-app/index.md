@@ -1,5 +1,5 @@
 ---
-title: Bring your Python ML Model to iOS App in under Three Minutes
+title: Taking a PyTorch Model from Python to iOS with Core ML
 author: Konrad Zdeb
 date: '2025-07-24'
 slug: python-models-app
@@ -11,47 +11,47 @@ tags:
   - Python
 ---
 
+![The iOS app classifying a clothing image with Core ML](images/phonedemo.gif)
 
+I wanted to see how much work was involved in taking a model trained in Python and using it in a Swift application. For this exercise I used Fashion-MNIST, a collection of 70,000 greyscale images of clothing, footwear and accessories. Each image is only 28 × 28 pixels. The interesting bit is making sure the model sees the same thing in both applications.
 
+The [original project](https://github.com/konradzdeb/SwiftPythonML) includes the training script and the iOS app. I've updated the example below to check the conversion against a test image before opening Xcode.
 
+## Model development
 
-![Phone Model Demo](images/phonedemo.gif)
+On a Mac with Python 3.12, create a virtual environment and install the packages used in this example.
 
-Integrating Python-based machine learning models into iOS applications can be challenging, particularly when converting models into a Swift-compatible format. This example will demonstrate a simple image classification task using the Fashion-MNIST dataset and CoreML conversion tools. The goal is to illustrate the effort required to deploy small-to-medium complexity ML models within iOS applications. The demonstration is based on a Convolutional Neural Network (CNN) built with PyTorch, but the concepts apply broadly to other Python-based models as well.
-
-## Model Development
-
-For demonstration purposes, we'll create a basic machine learning model in Python. To classify images, I'll build a simple Convolutional Neural Network (CNN) using PyTorch. The model will be trained on the Fashion-MNIST dataset, comprising 70,000 grayscale images of fashion items in 10 categories. We'll begin by sourcing a standard set of Python packages required for model development.
-
-```python
- """Train a classifier on Fashion-MNIST and print performance summary."""
-
-import torch
-import torch.mps
-import torch.nn as nn
-import torch.optim as optim
-from torch.utils.data import DataLoader
-import coremltools as ct
-
-from sklearn.metrics import classification_report
-from torchvision import datasets, transforms
-
- 
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install torch==2.7.0 torchvision==0.22.0 coremltools==9.0 \
+  numpy==1.26.4 scikit-learn==1.5.1
 ```
 
-The model represents a fairly unsophisticated approach to handle image classification task. Naturally, in a production setting you will want to utilise more sophisticated solution, handling complex data and scenarios where you could be dealing with distorted images data (low lighting, different angles, etc.). The provided CNN implementation is fairly basic but sufficient for the purpose of this demonstration. It consists of a few convolutional layers, followed by fully connected layers, and uses ReLU activation functions. The model is trained using the Adam optimizer and cross-entropy loss function.
+Run the Python blocks in order in the same script. The first run downloads the dataset. `ToTensor()` takes the pixel values from 0–255 to 0–1. We'll need that detail again when we export the model.
 
 ```python
-     root="./data", train=True, download=True, transform=transform,
+import coremltools as ct
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from sklearn.metrics import classification_report
+from torch.utils.data import DataLoader
+from torchvision import datasets, transforms
+
+transform = transforms.ToTensor()
+train_set = datasets.FashionMNIST(
+    root="./data", train=True, download=True, transform=transform,
 )
 test_set = datasets.FashionMNIST(
     root="./data", train=False, download=True, transform=transform,
 )
-
-## Use the class labels from the dataset
 FASHION_LABELS = train_set.classes
+```
 
+The network has two convolutional layers. Each pooling operation halves the width and height, leaving 64 feature maps of 7 × 7 pixels. The final layer returns one score for each of the ten categories.
 
+```python
 class SimpleCNN(nn.Module):
     def __init__(self):
         super().__init__()
@@ -76,9 +76,9 @@ class SimpleCNN(nn.Module):
 
 
 train_loader = DataLoader(train_set, batch_size=64, shuffle=True)
-val_loader = DataLoader(test_set, batch_size=64, shuffle=False)
+test_loader = DataLoader(test_set, batch_size=64, shuffle=False)
 
-device = torch.device("mps")
+device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 model = SimpleCNN().to(device)
 criterion = nn.CrossEntropyLoss()
 optimizer = optim.Adam(model.parameters(), lr=0.001)
@@ -97,98 +97,75 @@ model.eval()
 all_preds = []
 all_labels = []
 with torch.no_grad():
-    for images, labels in val_loader:
+    for images, labels in test_loader:
         images = images.to(device)
         outputs = model(images)
         preds = outputs.argmax(dim=1).cpu().numpy()
         all_preds.extend(preds)
         all_labels.extend(labels.numpy())
 print(classification_report(all_labels, all_preds,
-                            target_names=FASHION_LABELS)) 
-```
-
-## Additional Testing
-
-In addition to evaluating model performance, we'll also test its ability to handle images provided as flat files. The tests will run against several publicly available images.
-
-```python
- """Test model on a few sample images."""
-
-import os
-import pytest
-from PIL import Image, ImageOps
-import coremltools as ct
-from tabulate import tabulate
-
-@pytest.fixture(scope="module")
-def model():
-    model_path = os.path.join(os.path.dirname(__file__),
-                              "../FashionMNISTClassifier.mlpackage")
-    return ct.models.MLModel(model_path)
-
-def preprocess_image(image_path):
-    with Image.open(image_path) as img:
-        if img.mode != "L":
-            img = img.convert("L")
-        img = ImageOps.invert(img)
-        img = img.resize((28, 28))
-        return img
-
-results = []
-
-## Create parametrized test for different image files
-@pytest.mark.parametrize("filename", ["t-shirt.jpeg", "pullover.jpg", "bag.jpeg"])
-def test_model_prediction(filename, model):
-    fixtures_dir = os.path.join(os.path.dirname(__file__), "fixtures")
-    img_path = os.path.join(fixtures_dir, filename)
-    arr = preprocess_image(img_path)
-    input_data = {"image": arr}
-    expected_label = os.path.splitext(filename)[0]
-    output = model.predict(input_data)
-    predicted_label = str(output["classLabel"])
-    match = expected_label.lower() in predicted_label.lower()
-
-    results.append((filename, expected_label, predicted_label,
-                    "✅" if match else "❌"))
-    assert match, f"{filename}: expected {expected_label}, got {predicted_label}"
-
-def pytest_sessionfinish(session, exitstatus):
-    if results:
-        print("\n\nModel Prediction Results:\n")
-        print(tabulate(results, headers=["Filename", "Expected",
-                                         "Predicted", "Match"])) 
+                            target_names=FASHION_LABELS))
 ```
 
 ## Converting to Core ML
 
-A key challenge is converting and integrating the model into the Swift-based iOS application. We'll export the model into the `.mlpackage` format using available conversion tools. It's critical to ensure our model can correctly handle the required input format—in this case, images—by defining the `input_features` and `output_features`.
-
-Proper definition of these objects is crucial when converting models (including scikit-learn) to Core ML format using `coremltools`. In this example, the input features are defined as `input_features = [("image", ct.models.datatypes.Array(1, 28, 28))]`. This configuration means the Core ML model expects a single-channel (grayscale) image of size 28x28 as input, matching the Fashion-MNIST images. This alignment ensures correct image processing within your iOS application.
-
-Why is this important? If input features do not match the expected model shape, conversion will fail, or the resulting Core ML model may not function correctly in your app.
+The model was trained with `CrossEntropyLoss`, which takes raw scores. For export I add a softmax so that the [Core ML classifier](https://apple.github.io/coremltools/docs-guides/source/classifiers.html) receives probabilities. I move the network to the CPU and trace it with a single example in batch, channel, height, width order.
 
 ```python
- classifier_config = ct.ClassifierConfig(class_labels=FASHION_LABELS)
+classifier = nn.Sequential(model.cpu(), nn.Softmax(dim=1)).eval()
+example_input = torch.rand(1, 1, 28, 28)
+traced = torch.jit.trace(classifier, example_input)
+
 mlmodel = ct.convert(
     traced,
-    inputs=[ct.ImageType(name="image",
-                         shape=(1, 1, 28, 28), 
-                         scale=1/255.0,
-                         color_layout=ct.colorlayout.GRAYSCALE)],
-    classifier_config=classifier_config
+    convert_to="mlprogram",
+    inputs=[ct.ImageType(
+        name="image",
+        shape=example_input.shape,
+        scale=1 / 255.0,
+        color_layout=ct.colorlayout.GRAYSCALE,
+    )],
+    classifier_config=ct.ClassifierConfig(class_labels=FASHION_LABELS),
 )
 mlmodel.save("FashionMNISTClassifier.mlpackage")
-print("Exported CoreML model to FashionMNISTClassifier.mlpackage") 
 ```
+
+Why specify [`ImageType`](https://apple.github.io/coremltools/docs-guides/source/image-inputs.html)? I want to pass a greyscale pixel buffer from Swift. The scaling lives in the exported model, so the app can supply the original byte values.
+
+## Checking the conversion
+
+A correct prediction and a correct conversion are two different things. If PyTorch mistakes a shirt for a coat, I'd expect the converted model to make precisely the same mistake. Here I take the first test image and compare the two predictions on macOS.
+
+```python
+image, target = test_set[0]
+with torch.no_grad():
+    index = classifier(image.unsqueeze(0)).argmax(dim=1).item()
+
+original = FASHION_LABELS[index]
+exported = ct.models.MLModel("FashionMNISTClassifier.mlpackage")
+prediction = exported.predict({"image": transforms.ToPILImage()(image)})
+print("Actual:", FASHION_LABELS[target])
+print("PyTorch:", original)
+print("Core ML:", prediction["classLabel"])
+assert prediction["classLabel"] == original
+```
+
+On a test run the model achieved 91% accuracy on the 10,000 test images. The first image produced the following output. Training starts from random weights, so your results may vary.
+
+```text
+Actual: Ankle boot
+PyTorch: Ankle boot
+Core ML: Ankle boot
+```
+
+This is a quick check of the input format and label mapping. For a deployment I'd repeat it across the test set and inspect cases where the top two scores are very close.
 
 ## Use in Swift
 
-First, we need to import the model into our Xcode project by dragging and dropping the `.mlpackage` file into the Xcode project navigator. After importing, the model becomes available as a Swift class sharing its `.mlpackage` file name—`FashionMNISTClassifier` in this example. Inference is performed using the straightforward `predict` method, with most heavy lifting managed by the `FashionMNISTClassifierInput` class.
+Drag `FashionMNISTClassifier.mlpackage` into Xcode and add it to the app target. With Core ML code generation enabled, Xcode generates the model and input classes. The view model calls `prediction(input:)` and publishes the winning label.
 
 ```swift
- //  Created by Konrad on 30/06/2025.
-//
-
+import Combine
 import CoreML
 import Foundation
 import UIKit
@@ -221,78 +198,55 @@ class ModelViewModel: ObservableObject {
 
         predictedLabel = result.classLabel
     }
-} 
+}
 ```
 
-## Image Pre-processing
+## Image pre-processing
 
-The Swift `ImagePreprocessor` struct provides a static method to convert a `UIImage` into a 28×28 grayscale-formatted `CVPixelBuffer`. The method resizes the image, converts it to grayscale, and produces a pixel buffer ready for inference with Core ML.
+The app needs a 28 × 28, single-channel buffer. The context writes into the buffer, so I lock it for writing and use `defer` to unlock it on every return path.
 
 ```swift
- //  Created by Konrad on 30/06/2025.
-//
-
 import UIKit
-import CoreImage
 import CoreML
 
 struct ImagePreprocessor {
-    static func preprocess(_ image: UIImage,
-                        size: CGSize = CGSize(width: 28, height: 28)) -> CVPixelBuffer? {
-        let width = Int(size.width)
-        let height = Int(size.height)
-        
+    static func preprocess(_ image: UIImage) -> CVPixelBuffer? {
+        let width = 28
+        let height = 28
         var pixelBuffer: CVPixelBuffer?
         let attrs = [
             kCVPixelBufferCGImageCompatibilityKey: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey: true
         ] as CFDictionary
-        
+
         let status = CVPixelBufferCreate(
-            kCFAllocatorDefault,
-            width,
-            height,
-            kCVPixelFormatType_OneComponent8,
-            attrs,
-            &pixelBuffer
+            kCFAllocatorDefault, width, height,
+            kCVPixelFormatType_OneComponent8, attrs, &pixelBuffer
         )
-        
-        guard status == kCVReturnSuccess, let buffer = pixelBuffer else {
-            return nil
-        }
-        
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-        guard let context = CGContext(
-            data: CVPixelBufferGetBaseAddress(buffer),
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
-            space: CGColorSpaceCreateDeviceGray(),
-            bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else {
-            CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
-            return nil
-        }
-        
-        guard let cgImage = image.cgImage else {
-            CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
-            return nil
-        }
-        
-        context.draw(cgImage, in: CGRect(x: 0, y: 0,
-                     width: width, height: height))
-        CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
-        
+        guard status == kCVReturnSuccess, let buffer = pixelBuffer,
+              CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess
+        else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+
+        guard let pixels = CVPixelBufferGetBaseAddress(buffer),
+              let cgImage = image.cgImage,
+              let context = CGContext(
+                  data: pixels, width: width, height: height,
+                  bitsPerComponent: 8,
+                  bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+                  space: CGColorSpaceCreateDeviceGray(),
+                  bitmapInfo: CGImageAlphaInfo.none.rawValue
+              )
+        else { return nil }
+
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
         return buffer
     }
-} 
+}
 ```
 
-## Final Considerations
+## A word of caution
 
-I've used a recent version of PyTorch to leverage Metal Performance Shaders (MPS)—Apple’s framework enabling GPU acceleration on Apple Silicon and Intel Macs. Although my chosen PyTorch version wasn't officially tested with Core ML Tools, it functioned without issue. However, for robustness, ensure compatibility between PyTorch and Core ML library versions.
+Fashion-MNIST images show a centred item on a dark background. The [original Python tests](https://github.com/konradzdeb/SwiftPythonML/blob/HEAD/PythonMLModel/tests/test_model.py) invert the colours of the sample photographs. The Swift code above simply draws the image as supplied. A black shoe on a white background will therefore reach the model quite differently in the two cases. For a camera app I'd handle orientation, cropping and background consistently and test the same photographs on both sides.
 
-If your use case involves image classification, consider exploring Apple’s Vision Foundation Models. These models are optimized for on-device performance and simplify common image classification tasks significantly. Alternatively, if sticking with PyTorch is important, consider using **PyTorch Mobile**. PyTorch Mobile lets you run PyTorch models natively on-device, offering enhanced control with minimal translation between training and inference environments.
-
-The entire project, including training scriptts, conversion logic, and Swift application code, is available through the GitHub repository: [https://github.com/konradzdeb/SwiftPythonML](https://github.com/konradzdeb/SwiftPythonML).
+For this app I wanted Xcode to generate the Swift interface. If you want to deploy through the PyTorch runtime instead, the [PyTorch project now points to ExecuTorch](https://docs.pytorch.org/tutorials/recipes/mobile_interpreter.html) for mobile development.
