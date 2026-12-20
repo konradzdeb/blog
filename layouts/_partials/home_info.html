@@ -1,0 +1,42 @@
+{{- with site.Params.homeInfoParams }}
+<header class="home-intro">
+    <h1>{{ .Title }}</h1>
+    <p>{{ .Content }}</p>
+    <nav class="home-links" aria-label="About the author">
+        {{- with site.GetPage "/about" }}
+        <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+        {{- end }}
+        {{- range site.Params.socialIcons }}
+        <a href="{{ .url }}" rel="me">
+            <span aria-hidden="true">{{ partial "svg.html" . }}</span>{{ .name }}
+        </a>
+        {{- end }}
+    </nav>
+</header>
+{{- end }}
+
+{{- with site.Params.selectedWriting }}
+<section class="selected-writing" aria-labelledby="selected-writing">
+    <header class="writing-header">
+        <h2 id="selected-writing" class="home-heading">Selected writing</h2>
+        <a href="{{ site.Home.RelPermalink }}#latest-posts">Latest posts <span aria-hidden="true">↓</span></a>
+    </header>
+    <ul>
+        {{- range $item := . }}
+        {{- with site.GetPage $item.page }}
+        <li>
+            <span class="writing-label">{{ $item.label }}</span>
+            <div>
+                <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+                <p>{{ $item.summary }}</p>
+            </div>
+        </li>
+        {{- else }}
+            {{- errorf "Selected writing page not found: %s" $item.page }}
+        {{- end }}
+        {{- end }}
+    </ul>
+</section>
+{{- end }}
+
+<h2 class="home-heading" id="latest-posts" tabindex="-1">Latest posts</h2>

@@ -14,16 +14,20 @@ outputs:
     - JSON
 menu:
   main:
+    - identifier: about
+      name: About
+      pageRef: /about
+      weight: 5
     - identifier: categories
-      name: categories
+      name: Categories
       url: /categories/
       weight: 10
     - identifier: tags
-      name: tags
+      name: Tags
       url: /tags/
       weight: 20
     - identifier: search
-      name: search
+      name: Search
       url: /search/
       weight: 30
 
@@ -46,6 +50,9 @@ markup:
     tabWidth: 4
 
 params:
+  author: Konrad Zdeb
+  description: "Konrad Zdeb writes about data science and software engineering, from analysing data in R and Python to building Swift apps and working with AI coding tools."
+  mainSections: [post]
   fuseOpts:
     isCaseSensitive: false
     shouldSort: true
@@ -68,10 +75,23 @@ params:
     Text: "Suggest Changes"
     appendFilePath: true
   homeInfoParams:
-    Title: "The Final Artefact"
-    Content: "Yet another blog on coding and business"
-    socialIcons:
-      - name: "LinkedIn"
-        url: "https://www.linkedin.com/in/konradzdeb"
-      - name: "GitHub"
-        url: "https://github.com/konradzdeb"
+    Title: Konrad Zdeb
+    Content: >-
+      I write about data science and software engineering. Recent projects include
+      getting a PyTorch model onto an iPhone, building a dashboard on a spare laptop
+      and finding out what AI coding tools remember between sessions.
+  socialIcons:
+    - name: GitHub
+      url: https://github.com/konradzdeb
+    - name: LinkedIn
+      url: https://www.linkedin.com/in/konradzdeb
+  selectedWriting:
+    - page: /post/2025-07-24-python-models-app
+      label: Tutorial
+      summary: How do you check that the phone sees the same image as the training code?
+    - page: /post/2026-07-23-human-made
+      label: Essay
+      summary: Would you pay more for software written by hand if it behaved identically?
+    - page: /post/2026-04-30-building-apache-superset-home-setup
+      label: Case study
+      summary: What does a small team need to explore CSV files on a local network?

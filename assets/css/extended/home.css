@@ -1,0 +1,110 @@
+.home-intro,
+.selected-writing {
+    --accent: light-dark(#13625f, #84d6c8);
+
+    margin-bottom: 2rem;
+}
+
+.home-intro {
+    margin-top: var(--gap);
+}
+
+.home-intro h1 {
+    font-size: clamp(2rem, 5vw, 2.5rem);
+    letter-spacing: -0.03em;
+}
+
+.home-intro p {
+    margin: 0.75rem 0;
+    color: var(--content);
+}
+
+.home-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1.25rem;
+}
+
+.home-links a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.5rem;
+    color: var(--accent);
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.home-links svg {
+    display: block;
+    width: 1.15rem;
+    height: 1.15rem;
+}
+
+.writing-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.writing-header a {
+    color: var(--accent);
+    font-size: 0.875rem;
+}
+
+.home-heading {
+    margin-bottom: 1rem;
+    font-size: 1.5rem;
+    letter-spacing: -0.02em;
+}
+
+#latest-posts {
+    scroll-margin-top: var(--gap);
+}
+
+.selected-writing ul {
+    list-style: none;
+    border-bottom: 1px solid var(--tertiary);
+}
+
+.selected-writing li {
+    display: grid;
+    grid-template-columns: 6.5rem 1fr;
+    align-items: baseline;
+    padding: 1rem 0;
+    border-top: 1px solid var(--tertiary);
+    line-height: 1.4;
+}
+
+.writing-label {
+    color: var(--accent);
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+}
+
+.selected-writing a {
+    font-weight: 600;
+}
+
+.selected-writing p {
+    margin-top: 0.25rem;
+    font-size: 1rem;
+    color: var(--secondary);
+}
+
+.home-links a:is(:hover, :focus-visible),
+.selected-writing a:is(:hover, :focus-visible) {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+@media (width <= 36rem) {
+    .selected-writing li {
+        grid-template-columns: 1fr;
+        gap: 0.25rem;
+    }
+}
