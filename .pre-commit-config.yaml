@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.19.1
+    rev: v0.25.0
     hooks:
       - id: markdownlint-cli2
         name: markdownlint
@@ -17,7 +17,7 @@ repos:
         verbose: true
 
   - repo: https://github.com/codespell-project/codespell
-    rev: v2.4.1
+    rev: v2.4.3
     hooks:
       - id: codespell
         args:
